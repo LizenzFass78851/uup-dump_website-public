@@ -22,10 +22,11 @@ jobs:
         env:
           REPO: "abbodi1406/WHD"
           LOCAL_PATH: "${{ github.workspace }}/autodl_files/uup-converter-wimlib.7z"
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
 
-          FILES_JSON="$(curl -fsSL --retry 3 "https://api.github.com/repos/${REPO}/contents/scripts?ref=master")"
+          FILES_JSON="$(gh api "repos/${REPO}/contents/scripts?ref=master")"
           LATEST_FILE="$(printf '%s\n' "$FILES_JSON" \
             | jq -r '[.[]? | select(.name | test("^uup-converter-wimlib-[0-9]+[a-z]*\\.7z$")) | {
                 name,
@@ -34,17 +35,14 @@ jobs:
               }] | sort_by([.num, (.suffix // "")]) | last | .name')"
           [ -n "$LATEST_FILE" ] || { echo "::error::No compatible uup-converter-wimlib archive found in ${REPO}/scripts"; exit 1; }
 
-          DOWNLOAD_URL="$(printf '%s\n' "$FILES_JSON" | jq -r --arg name "$LATEST_FILE" '.[]? | select(.name == $name) | .download_url')"
-          [ -n "$DOWNLOAD_URL" ] || { echo "::error::Failed to resolve download URL for ${LATEST_FILE}"; exit 1; }
-
-          LATEST_COMMIT_SHA="$(curl -fsSL --retry 3 "https://api.github.com/repos/${REPO}/commits?path=scripts/${LATEST_FILE}&sha=master&per_page=1" | jq -r '.[0].sha')"
+          LATEST_COMMIT_SHA="$(gh api "repos/${REPO}/commits?path=scripts/${LATEST_FILE}&sha=master&per_page=1" --jq '.[0].sha')"
           [ -n "$LATEST_COMMIT_SHA" ] && [ "$LATEST_COMMIT_SHA" != "null" ] || { echo "::error::Failed to determine latest upstream commit for ${LATEST_FILE}"; exit 1; }
 
           echo "UPSTREAM_FILE: $LATEST_FILE"
           echo "UPSTREAM_COMMIT: $LATEST_COMMIT_SHA"
 
           mkdir -p "$(dirname "$LOCAL_PATH")"
-          curl -fsSL "$DOWNLOAD_URL" -o "$LOCAL_PATH"
+          gh api -H "Accept: application/vnd.github.raw" "repos/${REPO}/contents/scripts/${LATEST_FILE}?ref=master" > "$LOCAL_PATH"
 
           git add autodl_files/uup-converter-wimlib.7z
           git status
